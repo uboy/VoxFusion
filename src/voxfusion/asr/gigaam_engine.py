@@ -41,6 +41,7 @@ from voxfusion.runtime_torchscript import (
 log = get_logger(__name__)
 
 DEFAULT_GIGAAM_MODEL_REF = "ai-sage/GigaAM-v3"
+GIGAAM_V4_MODEL_REF = "ai-sage/GigaAM-v4"
 
 _T = TypeVar("_T")
 _TRANSIENT_ERROR_KEYWORDS = ("connection", "timeout", "network", "proxy", "ssl", "reset", "eof")
@@ -95,6 +96,16 @@ _MIN_TRANSCRIBE_SAMPLES = 320
 _MIN_CHUNK_SAMPLES = _SAMPLE_RATE  # 1 s — anything shorter is not worth transcribing
 # Maximum words to inspect at a chunk seam when deduplicating overlap artefacts.
 _SEAM_DEDUP_MAX_WORDS = 12
+
+
+def _extract_gigaam_text(result: object) -> str:
+    """Extract clean text from GigaAM-v3 (str) or GigaAM-v4 (dict/result) outputs."""
+    if isinstance(result, str):
+        return result.strip()
+    if isinstance(result, dict):
+        val = result.get("e2e") or result.get("raw") or next(iter(result.values()), "")
+        return str(getattr(val, "text", val)).strip()
+    return str(getattr(result, "text", result)).strip()
 
 
 def _dedup_seam(prev: str, curr: str) -> tuple[str, int]:
@@ -317,11 +328,15 @@ class GigaAMCTCEngine:
 
     @property
     def supported_languages(self) -> list[str]:
+        if self._config.model_size.startswith("gigaam-v4"):
+            return ["ru", "en"]
         return ["ru"]
 
     def _model_ref(self) -> str:
         if self._config.model_path:
             return self._config.model_path
+        if self._config.model_size.startswith("gigaam-v4"):
+            return GIGAAM_V4_MODEL_REF
         return DEFAULT_GIGAAM_MODEL_REF
 
     def load_model(self) -> None:
@@ -539,24 +554,45 @@ class GigaAMCTCEngine:
         accurate start/end timestamps.  Requires HF_TOKEN and a cached
         ``pyannote/segmentation-3.0`` model.
         """
-        raw_segments: list[dict] = model.transcribe_longform(wav_path)
+        raw_segments = model.transcribe_longform(wav_path)
         segments: list[TranscriptionSegment] = []
-        for seg in raw_segments:
-            text = seg.get("transcription", "").strip()
-            boundaries = seg.get("boundaries", (0.0, total_duration_s))
-            start_s, end_s = float(boundaries[0]), float(boundaries[1])
-            if text:
-                segments.append(
-                    TranscriptionSegment(
-                        text=text,
-                        language="ru",
-                        start_time=start_s,
-                        end_time=end_s,
-                        confidence=0.0,
-                        words=None,
-                        no_speech_prob=0.0,
+        if isinstance(raw_segments, dict):
+            lf_res = (
+                raw_segments.get("e2e")
+                or raw_segments.get("raw")
+                or next(iter(raw_segments.values()), None)
+            )
+            for seg in getattr(lf_res, "segments", None) or []:
+                text = str(getattr(seg, "text", "")).strip()
+                if text:
+                    segments.append(
+                        TranscriptionSegment(
+                            text=text,
+                            language="ru",
+                            start_time=float(getattr(seg, "start", 0.0)),
+                            end_time=float(getattr(seg, "end", total_duration_s)),
+                            confidence=0.0,
+                            words=None,
+                            no_speech_prob=0.0,
+                        )
                     )
-                )
+        else:
+            for seg in raw_segments:
+                text = seg.get("transcription", "").strip()
+                boundaries = seg.get("boundaries", (0.0, total_duration_s))
+                start_s, end_s = float(boundaries[0]), float(boundaries[1])
+                if text:
+                    segments.append(
+                        TranscriptionSegment(
+                            text=text,
+                            language="ru",
+                            start_time=start_s,
+                            end_time=end_s,
+                            confidence=0.0,
+                            words=None,
+                            no_speech_prob=0.0,
+                        )
+                    )
         log.info(
             "gigaam.transcribe_done",
             mode="longform",
@@ -616,7 +652,7 @@ class GigaAMCTCEngine:
                 chunk_path = f.name
             try:
                 sf.write(chunk_path, chunk, _SAMPLE_RATE, subtype="PCM_16")
-                text = model.transcribe(chunk_path).strip()
+                text = _extract_gigaam_text(model.transcribe(chunk_path))
                 if text:
                     parts.append((chunk_start_s, chunk_end_s, text))
                     log.info("gigaam.chunk_done", chunk=chunk_idx, of=total_chunks, text=text[:80])

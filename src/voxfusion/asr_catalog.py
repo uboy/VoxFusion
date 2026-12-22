@@ -199,6 +199,56 @@ ASR_MODEL_CATALOG: tuple[ASRModelInfo, ...] = (
         supported_languages=_WHISPER_LANGUAGE_CODES,
         supports_translation=True,
     ),
+    # GigaAM v4 — Zapformer architecture (November 2026), Russian + English.
+    # Loaded from ai-sage/GigaAM-v4 with `revision="rnnt"` or `"ctc"`.
+    ASRModelInfo(
+        id="gigaam-v4-rnnt",
+        name="GigaAM v4 RNN-T (latest)",
+        engine="gigaam",
+        description=(
+            "Latest GigaAM v4 (Zapformer, RU+EN) with dual-head CTC/RNN-T, "
+            "automatic punctuation, and built-in VAD."
+        ),
+        accuracy_score=0.97,
+        speed_score=0.72,
+        supported_languages=("ru", "en"),
+        supports_translation=False,
+        supports_live_capture=False,
+        recommended=True,
+        requires_packages=(
+            "transformers",
+            "torch",
+            "torchaudio",
+            "sentencepiece",
+            "omegaconf",
+            "hydra",
+            "pyannote.audio",
+        ),
+    ),
+    ASRModelInfo(
+        id="gigaam-v4-ctc",
+        name="GigaAM v4 CTC",
+        engine="gigaam",
+        description=(
+            "GigaAM v4 CTC head (Zapformer, RU+EN) with automatic punctuation "
+            "and faster inference than RNN-T."
+        ),
+        accuracy_score=0.93,
+        speed_score=0.80,
+        supported_languages=("ru", "en"),
+        supports_translation=False,
+        supports_live_capture=False,
+        recommended=False,
+        requires_packages=(
+            "transformers",
+            "torch",
+            "torchaudio",
+            "sentencepiece",
+            "omegaconf",
+            "hydra",
+            "pyannote.audio",
+        ),
+    ),
     # GigaAM v3 — Russian-optimised, trained on 700k h, 4k h ASR fine-tuning.
     # All variants load from ai-sage/GigaAM-v3 with a different `revision` branch.
     # WER on open Russian benchmarks (lower is better):
@@ -427,7 +477,10 @@ def get_quality_preset(label_or_key: str) -> dict[str, object]:
 # for the ai-sage/GigaAM-v3 repository.  The "gigaam" key is a convenience
 # alias that resolves to the best available variant (e2e_rnnt).
 GIGAAM_REVISIONS: dict[str, str] = {
-    "gigaam": "e2e_rnnt",  # shorthand → best variant
+    "gigaam": "e2e_rnnt",  # shorthand → best v3 variant
+    "gigaam-v4": "rnnt",
+    "gigaam-v4-rnnt": "rnnt",
+    "gigaam-v4-ctc": "ctc",
     "gigaam-v3-ctc": "ctc",
     "gigaam-v3-rnnt": "rnnt",
     "gigaam-v3-e2e-ctc": "e2e_ctc",
