@@ -302,7 +302,7 @@ def _transcribe_batch(
     default=None,
     help=(
         "ASR model id, e.g. tiny/base/small/medium/large-v3, "
-        "gigaam-v3-e2e-rnnt, parakeet-tdt-0.6b-v3. "
+        "gigaam-v4-rnnt, gigaam-v3-e2e-rnnt, parakeet-tdt-0.6b-v3. "
         "Run 'voxfusion models list' for the full list."
     ),
 )
